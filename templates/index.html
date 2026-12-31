@@ -1,126 +1,86 @@
 <!DOCTYPE html>
-<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>排班系統</title><meta charset="utf-8">
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>排班系統</title>
 <style>
-:root{--ink:#3b2a1e;--tea:#a86b32;--milk:#fbf7f0;--line:#d9c8b0;--ok:#2f7d4f;--no:#b23b3b}
-body{font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--milk);color:var(--ink);margin:0;padding:12px}
-button,select,input{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
-button.main{background:var(--tea);color:#fff}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
-.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px}
-td,th{border:1px solid var(--line);padding:6px;vertical-align:top;background:#fff}
-.chip{display:block;width:100%;margin:3px 0;cursor:grab}
-.no{border-left:6px solid var(--no)}.sel{outline:3px solid var(--tea)}
-.short{background:#fff0d9}
-</style></head><body>
-<div class="row"><button onclick="staff()">員工填寫</button><button onclick="login()">老闆排班</button></div>
-<div id="app">載入中</div>
+body{font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f7f1e8;color:#3b2a1e;margin:0;padding:16px}
+main{max-width:1000px;margin:auto}.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 2px 8px #0001}
+.login{max-width:340px;margin:8vh auto;text-align:center}.login>*{width:100%;box-sizing:border-box;margin:6px 0}
+button,select,input{font:inherit;padding:10px 14px;border:1px solid #d9c8b0;border-radius:10px;background:#fff;color:inherit;cursor:pointer}
+.main{background:#a86b32;color:#fff;border-color:#a86b32}.no{background:#fbe3e3;border-color:#b23b3b;color:#8d2626}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.row b{min-width:92px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:620px}th,td{border-bottom:1px solid #eadfce;border-right:1px solid #eadfce;padding:6px;text-align:center;vertical-align:top}
+.chip{display:block;width:100%;margin:3px 0;padding:6px}.sel{outline:3px solid #a86b32}.short{background:#fff1d6}.me{background:#a86b32;color:#fff;border-radius:6px}
+small{color:#8a7663}
+</style></head><body><main id="app">載入中</main>
 <script>
-const DAYS=['一','二','三','四','五','六','日'];
-let info,data,cells,pin,sel=null;
-const $=id=>document.getElementById(id);
+const D=['一','二','三','四','五','六','日'];
+let names=[],me,u,b,cells,pin,sel=null,tab=0;
+const $=i=>document.getElementById(i),app=$('app');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const run=(fn,ok,...a)=>fetch('/api/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)})
+const run=(f,ok,...a)=>fetch('/api/'+f,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)})
   .then(r=>r.json()).then(r=>r.error?alert(r.error):ok(r.result)).catch(()=>alert('連線失敗，請確認 app.py 還在執行'));
-function date(w,i){const d=new Date(w+'T00:00:00');d.setDate(d.getDate()+i);return (d.getMonth()+1)+'/'+d.getDate()+'（'+DAYS[i]+'）';}
-function iso(w,i){const d=new Date(w+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);}
-const isHol=(w,d)=>info.holidays.includes(iso(w,d));
-const need=(d,i)=>(d>4||isHol(data.week,d)?data.holiday:data.weekday)[i];
-const ft=n=>info.fulltime.includes(n);
-const worked=(c,d)=>n=>c[d].flat().includes(n);
-function tally(n,w,c){
-  let days=0,hol=0,off=0;
-  for(let d=0;d<7;d++){const on=worked(c,d)(n),h=isHol(w,d);if(on){days++;if(h)hol++;}else if(!h)off++;}
-  return {days,hol,over:ft(n)?Math.max(0,2-off):0};
-}
-function stats(){
-  const weeks=data.past.concat({week:data.week,cells});
-  return '<h3>本週期累計（含本週畫面上的班）</h3><div class="scroll"><table><tr><th>姓名</th><th>本週天數</th><th>週期天數</th><th>含休息時數</th><th>休息日加班天</th><th>國假出勤天</th></tr>'+
-  info.names.map(n=>{
-    const t=weeks.map(x=>tally(n,x.week,x.cells)),sum=k=>t.reduce((a,x)=>a+x[k],0),h=sum('days')*9;
-    return '<tr><td>'+esc(n)+'</td><td>'+t[t.length-1].days+'</td><td>'+sum('days')+'</td><td>'+h+(ft(n)?' / 180'+(h>180?' 超過':''):'')+'</td><td>'+sum('over')+'</td><td>'+sum('hol')+'</td></tr>';
-  }).join('')+'</table></div>';
-}
-function table(w,cell){
-  return '<div class="scroll"><table><tr><th></th>'+DAYS.map((_,d)=>'<th>'+date(w,d)+'</th>').join('')+'</tr>'+
-    info.shifts.map((s,i)=>'<tr><th>'+esc(s)+'</th>'+DAYS.map((_,d)=>cell(d,i)).join('')+'</tr>').join('')+'</table></div>';
-}
+const date=(w,i)=>{const d=new Date(w+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);};
+const label=(w,i)=>date(w,i).slice(5).replace('-','/')+'（'+D[i]+'）';
+const grid=(w,info,cell)=>'<div class="scroll"><table><tr><th></th>'+D.map((_,d)=>'<th>'+label(w,d)+'</th>').join('')+'</tr>'+
+  info.shifts.map((s,i)=>'<tr><th>'+s.replace(' ','<br><small>')+'</small></th>'+D.map((_,d)=>cell(d,i)).join('')+'</tr>').join('')+'</table></div>';
+const head=t=>'<div class="row" style="justify-content:space-between"><h2>'+t+'</h2><button onclick="home()">登出</button></div>';
+
+function home(){me=u=b=null;sel=null;tab=0;
+  run('init',r=>{names=r.names;app.innerHTML='<div class="card login"><h2>飲料店排班</h2><select id="n">'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+
+  '</select><input id="c" type="password" placeholder="密碼"><button class="main" onclick="login()">登入</button><button onclick="boss()">老闆登入</button><div id="bx"></div></div>';});}
+function login(){const n=$('n').value,c=$('c').value;run('login',r=>{me={n,c};u=r;
+  u.form=r.pref&&r.pref.off?r.pref:{off:D.map(()=>[]),want:3,note:''};staff();},n,c);}
 function staff(){
-  run('init',r=>{info=r;
-    $('app').innerHTML='<h2>填寫下週意願（'+date(r.week,0)+' 起）</h2>'+
-    '<div class="row">姓名 <select id="name">'+r.names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select> 個人密碼 <input id="code" type="password" size="8"></div>'+
-    '<div class="row">查薪資月份 <input id="month" type="month" value="'+r.week.slice(0,7)+'"><button onclick="pay()">查我的預估</button></div><div id="pay"></div><div class="row">'+
-    '想上幾天（正職免選） <select id="want">'+[0,1,2,3,4,5,6].map(n=>'<option'+(n==3?' selected':'')+'>'+n+'</option>').join('')+'</select></div>'+
-    DAYS.map((_,d)=>'<div class="row">'+date(r.week,d)+' <select id="d'+d+'"><option>可以</option><option>不行</option></select></div>').join('')+
-    '<div class="row"><input id="note" placeholder="備註，例如週三只能晚班"><button class="main" onclick="send()">送出意願</button></div>'+
-    r.published.map(p=>'<h3>已公布班表</h3>'+table(p.week,(d,i)=>'<td>'+p.cells[d][i].map(esc).join('<br>')+'</td>')).join('');
-  });
-}
-function send(){
-  const p={want:+$('want').value,days:DAYS.map((_,d)=>$('d'+d).value),note:$('note').value};
-  run('savePref',()=>alert('已送出，再送一次會覆蓋原本內容'),$('name').value,$('code').value,p);
-}
-function pay(){
-  $('pay').innerHTML='查詢中';
-  run('myPay',r=>{
-    $('pay').innerHTML='<p><b>已公布班表：'+r.list.length+' 班，'+r.hours+' 小時</b><br>'+
-    (!r.partTime?'正職僅顯示時數':r.pay===null?'尚未設定時薪':'預估薪資 '+r.pay.toLocaleString()+' 元（時薪 '+r.wage+'）')+
-    '<br><small>依班表預估，以實際出勤為準；未扣勞健保，未計加班費。</small></p>'+
-    r.list.map(x=>'<div>'+x.date+' '+esc(x.shift)+(x.holiday?'（國假加倍）':'')+'</div>').join('');
-  },$('name').value,$('code').value,$('month').value);
-}
-function login(){
-  const v=prompt('老闆密碼');if(!v)return;pin=v;
-  run('init',r=>{info=r;run('bossData',b=>{data=b;
-    cells=b.saved?b.saved.cells:DAYS.map(()=>info.shifts.map(()=>[]));sel=null;draw();},pin);});
-}
-const count=n=>cells.flat(2).filter(x=>x===n).length;
-const pref=n=>data.prefs[n];
-const state=(n,d)=>pref(n)?pref(n).days[d]:'可以';
-function chip(n,d,i){
-  const c=d<0?'':state(n,d)=='不行'?' no':'';
-  const label=d<0?n+' '+count(n)+'/'+(ft(n)?'正職':pref(n)?pref(n).want:'未填'):n;
-  const on=sel&&sel.n===n&&sel.d===d&&sel.i===i?' sel':'';
-  return '<button class="chip'+c+on+'" draggable="true" data-n="'+esc(n)+'" data-d="'+d+'" data-i="'+i+'">'+esc(label)+'</button>';
-}
-function draw(){
-  $('app').innerHTML='<h2>排班（'+date(data.week,0)+' 起）</h2>'+
-  '<div class="row"><button onclick="auto()">自動排班</button><button onclick="save(false)">存草稿</button><button class="main" onclick="save(true)">公布班表</button></div>'+
-  '<p>拖拉姓名到格子，或先點姓名再點格子。拖回人員區可移除。紅邊是不行，淡橘格是人數不足。</p>'+
-  '<div data-pool="1" class="row" style="border:1px dashed var(--tea);padding:8px">'+info.names.map(n=>'<span>'+chip(n,-1,-1)+'</span>').join('')+'</div>'+
-  table(data.week,(d,i)=>'<td data-cd="'+d+'" data-ci="'+i+'" class="'+(cells[d][i].length<need(d,i)?'short':'')+'">'+'<small>需 '+need(d,i)+(isHol(data.week,d)?'（國假）':'')+'</small>'+cells[d][i].map(n=>chip(n,d,i)).join('')+'</td>')+stats()+
-  '<h3>意願</h3>'+info.names.map(n=>{const p=pref(n);return '<div>'+esc(n)+'：'+(p?'想上 '+p.want+' 天，'+p.days.map((v,d)=>v=='可以'?'':DAYS[d]+v).filter(String).join('、')+(p.note?'。'+esc(p.note):''):'尚未填寫')+'</div>';}).join('');
-}
-function move(to){
-  const f=sel;sel=null;
-  if(!f)return draw();
-  if(to){
-    const [d,i]=to;
-    const clash=cells[d].some((list,k)=>list.includes(f.n)&&!(f.d===d&&f.i===k));
-    if(clash){alert(f.n+' 這天已經有班');return draw();}
-    if(state(f.n,d)=='不行'&&!confirm(f.n+' 填了這天不行，仍要排嗎？'))return draw();
+  const full=u.type==='正職';let h=head(esc(me.n)+'（'+u.type+'）')+'<div class="row">'+['填意願','班表','我的時數'].map((t,i)=>'<button class="'+(tab==i?'main':'')+'" onclick="tab='+i+';staff()">'+t+'</button>').join('')+'</div><div class="card">';
+  if(tab==0){
+    h+='<p>下週 '+label(u.week,0)+' 起。點一下標記「不行」，沒標記就是可以。</p>';
+    if(!full)h+='<div class="row"><b>最多上幾天</b><select onchange="u.form.want=+this.value">'+[0,1,2,3,4,5,6].map(x=>'<option'+(x==u.form.want?' selected':'')+'>'+x+'</option>').join('')+'</select></div>';
+    h+=D.map((_,d)=>{const o=u.form.off[d],all=o.length==3;return '<div class="row"><b>'+label(u.week,d)+'</b>'+
+      (full?'<button class="'+(all?'no':'')+'" onclick="day('+d+')">'+(all?'不行':'可以')+'</button>'
+      :u.shifts.map((s,i)=>i==1&&d<5&&!u.holidays.includes(date(u.week,d))?'':'<button class="'+(o.includes(i)?'no':'')+'" onclick="slot('+d+','+i+')">'+s.slice(0,2)+(o.includes(i)?' 不行':'')+'</button>').join('')+'<button onclick="day('+d+')">整天</button>')+'</div>';}).join('');
+    if(full&&u.form.off.filter(o=>o.length==3).length>2)h+='<p class="no">超過 2 天的部分需要另外向老闆請假。</p>';
+    h+='<input style="width:100%;box-sizing:border-box" placeholder="原因或備註（選填）" value="'+esc(u.form.note)+'" oninput="u.form.note=this.value"><p><button class="main" onclick="send()">送出</button></p>';
+  }else if(tab==1){
+    h+=u.published.map(p=>grid(p.week,u,(d,i)=>'<td>'+p.cells[d][i].map(n=>'<div class="'+(n==me.n?'me':'')+'">'+esc(n)+'</div>').join('')+'</td>')).join('<br>')||'目前沒有已公布的班表';
+  }else{
+    h+='<h3>上週 '+label(u.lastWeek,0)+' 起：'+u.mine.reduce((a,x)=>a+x.hours,0)+' 小時</h3>'+u.mine.map(x=>'<div class="row"><b>'+label(u.lastWeek,x.day)+'</b>'+x.shift+'，'+x.hours+' 小時</div>').join('')+'<small>依公布的班表計算，不是打卡時數。</small>';
   }
+  app.innerHTML=h+'</div>';
+}
+function day(d){u.form.off[d]=u.form.off[d].length==3?[]:[0,1,2];staff();}
+function slot(d,i){const o=u.form.off[d];u.form.off[d]=o.includes(i)?o.filter(x=>x!=i):[...o,i];staff();}
+function send(){run('savePref',()=>alert('已送出'),me.n,me.c,u.form);}
+
+function boss(){$('bx').innerHTML='<input id="p" type="password" placeholder="老闆密碼"><button class="main" onclick="enter()">進入</button>';}
+function enter(){pin=$('p').value;run('bossData',r=>{b=r;cells=r.saved?r.saved.cells:D.map(()=>r.shifts.map(()=>[]));draw();},pin);}
+const need=(d,i)=>(d>4||b.holidays.includes(date(b.week,d))?b.holiday:b.weekday)[i];
+const off=(n,d,i)=>b.prefs[n]&&b.prefs[n].off&&b.prefs[n].off[d].includes(i);
+const mine=(c,n)=>c.flatMap(day=>day.flatMap((p,i)=>p.includes(n)?[b.hours[i]]:[]));
+const chip=(n,d,i)=>'<button class="chip'+(sel&&sel.n===n&&sel.d===d&&sel.i===i?' sel':'')+'" draggable="true" data-n="'+esc(n)+'" data-d="'+d+'" data-i="'+i+'">'+esc(n)+'</button>';
+function draw(){
+  app.innerHTML=head('下週排班')+'<div class="row"><button onclick="auto()">自動排班</button><button onclick="save(false)">存草稿</button><button class="main" onclick="save(true)">公布</button></div>'+
+  '<div class="card"><small>拖拉姓名，或先點姓名再點格子；拖回這裡可移除。</small><div class="row" data-pool="1">'+b.staff.map(s=>'<span>'+chip(s.name,-1,-1)+'</span>').join('')+'</div>'+
+  grid(b.week,b,(d,i)=>{const gap=need(d,i)-cells[d][i].length;return '<td data-cd="'+d+'" data-ci="'+i+'" class="'+(gap>0?'short':'')+'">'+cells[d][i].map(n=>chip(n,d,i)).join('')+(gap>0?'<small>缺 '+gap+' 人</small>':need(d,i)?'':'<small>—</small>')+'</td>';})+'</div>'+
+  '<div class="card scroll"><table><tr><th>姓名</th><th>不行的時間</th><th>備註</th><th>本週時數</th><th>28 天天數／時數</th></tr>'+b.staff.map(s=>{
+    const n=s.name,p=b.prefs[n],w=mine(cells,n),all=b.past.flatMap(x=>mine(x.cells,n)).concat(w);
+    const no=p&&p.off?p.off.map((o,d)=>o.length==3?D[d]:o.map(i=>D[d]+b.shifts[i].slice(0,2)).join('、')).filter(x=>x).join('、')||'都可以':'尚未填寫';
+    return '<tr><td>'+esc(n)+'<br><small>'+s.type+(p&&s.type!='正職'?'，最多 '+p.want+' 天':'')+'</small></td><td>'+no+'</td><td>'+esc(p?p.note:'')+'</td><td>'+w.reduce((a,x)=>a+x,0)+'</td><td>'+all.length+' 天／'+all.reduce((a,x)=>a+x,0)+' 小時</td></tr>';}).join('')+'</table></div>';
+}
+function move(t){const f=sel;sel=null;
+  if(t){const[d,i]=t;
+    if(cells[d].some((p,k)=>p.includes(f.n)&&!(f.d===d&&f.i===k))){alert('這天已經有班');return draw();}
+    if(off(f.n,d,i)&&!confirm(f.n+' 這個時段填了不行，請先取得本人同意。仍要排嗎？'))return draw();}
   if(f.d>=0)cells[f.d][f.i]=cells[f.d][f.i].filter(x=>x!==f.n);
-  if(to&&!cells[to[0]][to[1]].includes(f.n))cells[to[0]][to[1]].push(f.n);
-  draw();
-}
-const pick=el=>({n:el.dataset.n,d:+el.dataset.d,i:+el.dataset.i});
-function target(e){
-  const td=e.target.closest('[data-cd]');
-  if(td)return [+td.dataset.cd,+td.dataset.ci];
-  return e.target.closest('[data-pool]')?null:undefined;
-}
-$('app').addEventListener('dragstart',e=>{if(e.target.dataset.n){sel=pick(e.target);e.dataTransfer.setData('text',sel.n);}});
-$('app').addEventListener('dragover',e=>{if(target(e)!==undefined)e.preventDefault();});
-$('app').addEventListener('drop',e=>{e.preventDefault();const t=target(e);if(t!==undefined)move(t);});
-$('app').addEventListener('click',e=>{
-  const t=target(e),c=e.target.closest('.chip');
-  if(sel&&t!==undefined&&!(c&&t===null))return move(t);
-  if(c){sel=pick(c);draw();}
-});
-function auto(){
-  if(cells.flat(2).length&&!confirm('會覆蓋目前的班表，繼續嗎？'))return;
-  run('auto',r=>{cells=r;sel=null;draw();},pin);
-}
-function save(pub){run('saveSchedule',()=>alert(pub?'已公布':'草稿已儲存（員工端不會顯示這週班表）'),pin,data.week,cells,pub);}
-staff();
+  if(t&&!cells[t[0]][t[1]].includes(f.n))cells[t[0]][t[1]].push(f.n);
+  draw();}
+const pick=e=>({n:e.dataset.n,d:+e.dataset.d,i:+e.dataset.i});
+const target=e=>{const td=e.target.closest('[data-cd]');return td?[+td.dataset.cd,+td.dataset.ci]:e.target.closest('[data-pool]')?null:undefined;};
+app.addEventListener('dragstart',e=>{if(e.target.dataset.n){sel=pick(e.target);e.dataTransfer.setData('text',sel.n);}});
+app.addEventListener('dragover',e=>{if(b&&target(e)!==undefined)e.preventDefault();});
+app.addEventListener('drop',e=>{e.preventDefault();const t=target(e);if(sel&&t!==undefined)move(t);});
+app.addEventListener('click',e=>{if(!b)return;const c=e.target.closest('.chip'),t=target(e);
+  if(sel&&t!==undefined&&!(c&&t===null))return move(t);if(c){sel=pick(c);draw();}});
+function auto(){if(cells.flat(2).length&&!confirm('會覆蓋目前的班表，繼續嗎？'))return;run('auto',r=>{cells=r;sel=null;draw();},pin);}
+function save(pub){if(b.saved&&b.saved.published&&!confirm('這週班表已公布，改班需取得員工同意。要繼續嗎？'))return;
+  run('saveSchedule',()=>{b.saved={published:pub};alert(pub?'已公布':'已存草稿（員工看不到）');},pin,b.week,cells,pub);}
+home();
 </script></body></html>

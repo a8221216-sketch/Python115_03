@@ -22,21 +22,42 @@ def find_staff(name, code):
     raise ValueError("姓名或個人密碼錯誤")
 
 
+def names():
+    return [s["name"] for s in db.load_staff()]
+
+
+def last_monday():
+    return sc.day_of(sc.next_monday(), -14)
+
+
+def base():
+    return {"week": sc.next_monday(), "shifts": sc.SHIFTS, "hours": sc.HOURS,
+            "holidays": db.load_holidays()}
+
+
 def init():
-    staff, schedules = db.load_staff(), db.load("schedule")
+    return {"names": names()}
+
+
+def login(name, code):
+    person, schedules = find_staff(name, code), db.load("schedule")
     this_week = sc.day_of(sc.next_monday(), -7)
     published = [{"week": w, "cells": schedules[w]["cells"]}
                  for w in (this_week, sc.next_monday())
                  if w in schedules and schedules[w]["published"]]
-    return {"names": [s["name"] for s in staff],
-            "fulltime": [s["name"] for s in staff if s["type"] == "正職"],
-            "holidays": db.load_holidays(), "shifts": sc.SHIFTS,
-            "week": sc.next_monday(), "published": published}
+    last = schedules.get(last_monday())
+    mine = sc.week_hours(name, last) if last and last["published"] else []
+    return {**base(), "type": person["type"], "pref": week_prefs(sc.next_monday()).get(name),
+            "published": published, "lastWeek": last_monday(), "mine": mine}
 
 
 def save_pref(name, code, pref):
     find_staff(name, code)
-    db.save("pref", f"{sc.next_monday()}|{name}", pref)
+    off, want = pref.get("off"), pref.get("want")
+    if not isinstance(off, list) or len(off) != 7 or not isinstance(want, int):
+        raise ValueError("資料格式錯誤")
+    db.save("pref", f"{sc.next_monday()}|{name}",
+            {"off": off, "want": want, "note": str(pref.get("note", ""))[:100]})
 
 
 def week_prefs(week):
@@ -48,7 +69,8 @@ def boss_data(pin):
     week, schedules = sc.next_monday(), db.load("schedule")
     past = [{"week": w, "cells": s["cells"]} for w, s in schedules.items()
             if w != week and sc.cycle_of(w) == sc.cycle_of(week)]
-    return {"week": week, "weekday": sc.WEEKDAY_NEED, "holiday": sc.HOLIDAY_NEED,
+    return {**base(), "staff": [{"name": p["name"], "type": p["type"]} for p in db.load_staff()],
+            "weekday": sc.WEEKDAY_NEED, "holiday": sc.HOLIDAY_NEED,
             "prefs": week_prefs(week), "saved": schedules.get(week), "past": past}
 
 
@@ -63,13 +85,19 @@ def save_schedule(pin, week, cells, published):
     db.save("schedule", week, {"cells": cells, "published": published})
 
 
-def my_pay(name, code, month):
-    person = find_staff(name, code)
-    return sc.my_pay(person, db.load("schedule"), db.load_holidays(), month)
+def seed():
+    """第一次執行時建立上週範例班表，方便展示「我的時數」"""
+    if db.load("schedule"):
+        return
+    staff, week = db.load_staff(), last_monday()
+    demo = {p["name"]: {"want": 3} for p in staff}
+    cells = sc.auto_schedule(week, staff, demo, db.load_holidays())
+    db.save("schedule", week, {"cells": cells, "published": True})
 
 
-API = {"init": init, "savePref": save_pref, "bossData": boss_data,
-       "auto": auto, "saveSchedule": save_schedule, "myPay": my_pay}
+API = {"init": init, "login": login, "savePref": save_pref, "bossData": boss_data,
+       "auto": auto, "saveSchedule": save_schedule}
+seed()
 
 
 @app.get("/")

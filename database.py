@@ -20,7 +20,7 @@ def load_staff():
         shutil.copy(BASE / "staff.example.csv", path)
     with open(path, encoding="utf-8-sig", newline="") as f:
         return [{"name": r["姓名"].strip(), "type": r["類型"].strip(),
-                 "code": r["密碼"].strip(), "wage": int(r["時薪"] or 0)}
+                 "code": r["密碼"].strip()}
                 for r in csv.DictReader(f)]
 
 

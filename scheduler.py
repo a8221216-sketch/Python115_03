@@ -1,10 +1,10 @@
-"""排班與薪資的計算規則（不處理網頁和資料庫）"""
+"""排班與工時的計算規則（不處理網頁和資料庫）"""
 from datetime import date, timedelta
 
-SHIFTS = ["早班 8-17", "中班 11-20", "晚班 12-21"]   # 各含休息共 9 小時
+SHIFTS = ["早班 7:30-16:30", "中班 11:00-15:00", "晚班 12:30-21:30"]
 WEEKDAY_NEED = [2, 0, 2]          # 平日 早/中/晚 需要人數
 HOLIDAY_NEED = [2, 1, 2]          # 六日、國定假日
-WORK_HOURS = 8                    # 一班實際工時
+HOURS = [8, 4, 8]                 # 各班扣掉休息後的工時
 CYCLE_START = date(2027, 1, 4)    # 第一個 28 天週期的週一
 
 
@@ -38,15 +38,15 @@ def auto_schedule(week, staff, prefs, holidays):
         return sum(worked(name, d) for d in range(7))
 
     def put(name, full_time):
-        days = prefs.get(name, {}).get("days", ["可以"] * 7)
+        off = prefs.get(name, {}).get("off", [[] for _ in range(7)])
         choices = []
         for d in range(7):
-            if days[d] == "不行" or worked(name, d):
+            if worked(name, d):
                 continue
             total_gap = sum(max(0, gap(d, i)) for i in range(len(SHIFTS)))
             for i in range(len(SHIFTS)):
-                if gap(d, i) > 0:
-                    choices.append((total_gap, -d, -i, d, i))
+                if gap(d, i) > 0 and i not in off[d] and not (full_time and i == 1):
+                    choices.append((total_gap, gap(d, i), -d, -i, d, i))  # 同一天先補缺最多的班
         # 缺人最多的日子優先
         for *_, d, i in sorted(choices, reverse=True):
             cells[d][i].append(name)
@@ -68,21 +68,8 @@ def auto_schedule(week, staff, prefs, holidays):
     return cells
 
 
-def my_pay(person, schedules, holidays, month):
-    """只計算已公布的班表；國定假日兩倍"""
-    shifts = []
-    for week, saved in schedules.items():
-        if not saved["published"]:
-            continue
-        for d, day in enumerate(saved["cells"]):
-            today = day_of(week, d)
-            for i, people in enumerate(day):
-                if today.startswith(month) and person["name"] in people:
-                    shifts.append({"date": today, "shift": SHIFTS[i], "holiday": today in holidays})
-    shifts.sort(key=lambda s: s["date"])
-    part_time = person["type"] != "正職"
-    pay = None
-    if part_time and person["wage"]:
-        pay = sum(WORK_HOURS * person["wage"] * (2 if s["holiday"] else 1) for s in shifts)
-    return {"list": shifts, "hours": len(shifts) * WORK_HOURS,
-            "partTime": part_time, "wage": person["wage"], "pay": pay}
+def week_hours(name, saved):
+    """回傳某人在一週班表中每天的班別與工時"""
+    return [{"day": d, "shift": SHIFTS[i], "hours": HOURS[i]}
+            for d, day in enumerate(saved["cells"])
+            for i, people in enumerate(day) if name in people]
